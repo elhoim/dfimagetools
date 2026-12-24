@@ -78,6 +78,11 @@ variant:
   disabled or the data stream was skipped;
 * '[0-9a-f]{32}' if a MD5 was calculated.
 
+The `list_file_entries.py` script only calculates MD5 values if the
+`--calculate_md5` option is used. File entries without a data stream, such as
+directories, and the NTFS `$BadClus:$Bad` data stream are skipped. The value of
+a '($FILE_NAME)' entry is the MD5 of the default data stream of the file entry.
+
 ### Name value
 
 The name value typically contains a full path of the file entry, but it can also
