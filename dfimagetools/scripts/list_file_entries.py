@@ -66,6 +66,14 @@ def Main():
     )
     # TODO: add output group
     argument_parser.add_argument(
+        "--calculate_md5",
+        "--calculate-md5",
+        dest="calculate_md5",
+        action="store_true",
+        default=False,
+        help="Calculate the MD5 of the data streams of the file entries.",
+    )
+    argument_parser.add_argument(
         "--no_aliases",
         "--no-aliases",
         dest="use_aliases",
@@ -232,7 +240,8 @@ def Main():
                 bodyfile_header_printed = True
 
             bodyfile_generator = bodyfile.BodyfileGenerator(
-                use_original_md5=options.use_original_md5
+                calculate_md5=options.calculate_md5,
+                use_original_md5=options.use_original_md5,
             )
             for file_entry, path_segments in file_entries_generator:
                 for bodyfile_entry in bodyfile_generator.GetEntries(

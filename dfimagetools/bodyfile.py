@@ -1,8 +1,12 @@
 """Helper for generating bodyfile entries."""
 
+import hashlib
+import logging
+
 from dfdatetime import definitions as dfdatetime_definitions
 
 from dfvfs.lib import definitions as dfvfs_definitions
+from dfvfs.lib import errors as dfvfs_errors
 from dfvfs.vfs import ntfs_attribute as dfvfs_ntfs_attribute
 
 from dfimagetools import definitions
@@ -28,6 +32,9 @@ class BodyfileGenerator:
     _FILE_ATTRIBUTE_HIDDEN = 2
     _FILE_ATTRIBUTE_SYSTEM = 4
 
+    # The default read buffer size.
+    _READ_BUFFER_SIZE = 16 * 1024 * 1024
+
     _TIMESTAMP_FORMAT_STRINGS = {
         dfdatetime_definitions.PRECISION_1_NANOSECOND: "{0:d}.{1:09d}",
         dfdatetime_definitions.PRECISION_10_NANOSECONDS: "{0:d}.{1:08d}",
@@ -40,17 +47,48 @@ class BodyfileGenerator:
         dfdatetime_definitions.PRECISION_100_MILLISECONDS: "{0:d}.{1:01d}",
     }
 
-    def __init__(self, use_original_md5=False):
+    def __init__(self, calculate_md5=False, use_original_md5=False):
         """Initializes a bodyfile generator.
 
         Args:
+          calculate_md5 (Optional[bool]): True if the MD5 of the data streams should
+              be calculated.
           use_original_md5 (Optional[bool]): True if the original format for MD5 values
               instead of a more human readable variant should be used.
         """
         super().__init__()
+        self._calculate_md5 = calculate_md5
         self._escape_characters = str.maketrans(self._ESCAPE_CHARACTERS)
         self._root_file_entry_identifier = None
         self._use_original_md5 = use_original_md5
+
+    def _CalculateMD5(self, file_entry, data_stream_name):
+        """Calculates the MD5 of a data stream.
+
+        Args:
+          file_entry (dfvfs.FileEntry): file entry.
+          data_stream_name (str): name of the data stream, where an empty string
+              represents the default data stream.
+
+        Returns:
+          str: MD5 of the data stream or None if the data stream is not available.
+
+        Raises:
+          BackEndError: if the data stream cannot be opened.
+          OSError: if the data stream cannot be opened or read.
+        """
+        file_object = file_entry.GetFileObject(data_stream_name=data_stream_name)
+        if not file_object:
+            return None
+
+        hash_context = hashlib.md5(usedforsecurity=False)
+
+        data = file_object.read(self._READ_BUFFER_SIZE)
+        while data:
+            hash_context.update(data)
+            data = file_object.read(self._READ_BUFFER_SIZE)
+
+        return hash_context.hexdigest()
 
     def _GetFileAttributeFlagsString(self, file_type, file_attribute_flags):
         """Retrieves a bodyfile string representation of file attributes flags.
@@ -73,6 +111,48 @@ class BodyfileGenerator:
             string_parts[8] = "-"
 
         return "".join(string_parts)
+
+    def _GetMD5String(self, file_entry, data_stream_name):
+        """Retrieves a bodyfile string representation of the MD5 of a data stream.
+
+        Args:
+          file_entry (dfvfs.FileEntry): file entry.
+          data_stream_name (str): name of the data stream, where an empty string
+              represents the default data stream.
+
+        Returns:
+          str: bodyfile representation of the MD5 of the data stream.
+        """
+        if not self._calculate_md5:
+            return "0" if self._use_original_md5 else "N/A (skipped)"
+
+        md5_string = None
+        status_string = "N/A (skipped)"
+
+        # Ignore the $Bad data stream of the $BadClus NTFS metadata file, which has
+        # the size of the volume.
+        if (
+            file_entry.type_indicator != dfvfs_definitions.TYPE_INDICATOR_NTFS
+            or file_entry.name != "$BadClus"
+            or data_stream_name != "$Bad"
+        ) and file_entry.HasDataStream(data_stream_name):
+            try:
+                md5_string = self._CalculateMD5(file_entry, data_stream_name)
+            except (OSError, dfvfs_errors.BackEndError) as exception:
+                path_specification_string = file_entry.path_spec.comparable.translate(
+                    definitions.NON_PRINTABLE_CHARACTER_TRANSLATION_TABLE
+                )
+                logging.warning(
+                    f"Unable to calculate MD5 of data stream: "
+                    f'"{data_stream_name:s}" of path specification:\n'
+                    f"{path_specification_string:s}\nwith error: {exception!s}"
+                )
+                status_string = "N/A (error)"
+
+        if md5_string:
+            return md5_string
+
+        return 32 * "0" if self._use_original_md5 else status_string
 
     def _GetModeString(self, mode):
         """Retrieves a bodyfile string representation of a mode.
@@ -204,12 +284,7 @@ class BodyfileGenerator:
         change_time = self._GetTimestamp(file_entry.change_time)
         modification_time = self._GetTimestamp(file_entry.modification_time)
 
-        # TODO: add support to calculate MD5
-        # Also see: https://github.com/log2timeline/dfimagetools/issues/139
-        if self._use_original_md5:
-            md5_string = "0"
-        else:
-            md5_string = "N/A (skipped)"
+        md5_string = self._GetMD5String(file_entry, "")
 
         path_segments = [
             (segment or "").translate(self._escape_characters)
@@ -272,11 +347,14 @@ class BodyfileGenerator:
                 data_stream_name_value = ":".join(
                     [file_entry_name_value, data_stream_name]
                 )
+                data_stream_md5_string = self._GetMD5String(
+                    file_entry, data_stream.name
+                )
                 data_stream_size = str(data_stream.size)
 
                 yield "|".join(
                     [
-                        md5_string,
+                        data_stream_md5_string,
                         data_stream_name_value,
                         inode_string,
                         mode_string,
