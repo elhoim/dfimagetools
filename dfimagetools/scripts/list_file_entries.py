@@ -13,6 +13,8 @@ from artifacts import registry as artifacts_registry
 
 from dfvfs.lib import errors as dfvfs_errors
 
+import dfimagetools
+
 from dfimagetools import artifact_filters
 from dfimagetools import bodyfile
 from dfimagetools import file_entry_lister
@@ -229,6 +231,7 @@ def Main():
 
             if not bodyfile_header_printed:
                 print("# extended bodyfile 3 format")
+                print(f"# application: dfimagetools {dfimagetools.__version__:s}")
                 bodyfile_header_printed = True
 
             bodyfile_generator = bodyfile.BodyfileGenerator(

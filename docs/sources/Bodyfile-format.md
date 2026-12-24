@@ -33,6 +33,13 @@ identify the format and must contain:
 # extended bodyfile 3 format
 ```
 
+dfImageTools writes the name and version of the application that created
+the bodyfile as the second line, for example:
+
+```
+# application: dfimagetools 20261029
+```
+
 ## Values lines
 
 A values line consists of with 11 pipe-character ('|') delimited values. The
