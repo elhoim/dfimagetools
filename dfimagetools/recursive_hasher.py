@@ -4,6 +4,7 @@
 import hashlib
 import logging
 
+from dfvfs.lib import definitions as dfvfs_definitions
 from dfvfs.lib import errors as dfvfs_errors
 from dfvfs.vfs import ntfs_attribute
 
@@ -17,6 +18,11 @@ class RecursiveHasher:
 
     _ESCAPE_CHARACTERS.update(definitions.NON_PRINTABLE_CHARACTERS)
 
+    # Name of the directory, in the root directory of a HFS+ file system, that contains
+    # the content of hard links, where dfVFS represents the leading U+0000 characters
+    # as U+2400.
+    _HFS_PRIVATE_DATA_NAME = "\u2400\u2400\u2400\u2400HFS+ Private Data"
+
     # The default read buffer size.
     _READ_BUFFER_SIZE = 16 * 1024 * 1024
 
@@ -25,17 +31,25 @@ class RecursiveHasher:
     #    str: data stream name
     _PATHS_TO_IGNORE = frozenset([(("$BadClus",), "$Bad")])
 
-    def __init__(self, include_extended_attributes=False, stop_on_error=False):
+    def __init__(
+        self,
+        include_extended_attributes=False,
+        skip_hfs_private_data=False,
+        stop_on_error=False,
+    ):
         """Initializes a recursive hasher.
 
         Args:
           include_extended_attributes (Optional[bool]): True if extended attributes
               should be included.
+          skip_hfs_private_data (Optional[bool]): True if the content of the HFS+
+              Private Data directory should be skipped.
           stop_on_error (Optional[bool]): True to stop on error.
         """
         super().__init__()
         self._escape_characters = str.maketrans(self._ESCAPE_CHARACTERS)
         self._include_extended_attributes = include_extended_attributes
+        self._skip_hfs_private_data = skip_hfs_private_data
         self._stop_on_error = stop_on_error
 
     def _CalculateHashDataStream(self, path_spec, file_object, data_stream_name):
@@ -158,12 +172,20 @@ class RecursiveHasher:
         else:
             lookup_path = tuple(path_segments[1:])
 
+        is_skipped = (
+            self._skip_hfs_private_data
+            and file_entry.type_indicator == dfvfs_definitions.TYPE_INDICATOR_HFS
+            and lookup_path[:1] == (self._HFS_PRIVATE_DATA_NAME,)
+        )
         data_stream_name = None
 
         try:
             for data_stream in file_entry.data_streams:
                 data_stream_name = data_stream.name
-                if (lookup_path, data_stream_name) in self._PATHS_TO_IGNORE:
+                if (
+                    is_skipped
+                    or (lookup_path, data_stream_name) in self._PATHS_TO_IGNORE
+                ):
                     hash_value = "N/A (skipped)"
                 else:
                     hash_value = self._CalculateHashFileEntry(
@@ -197,9 +219,12 @@ class RecursiveHasher:
                         continue
 
                     data_stream_name = getattr(attribute, "name", None)
-                    hash_value = self._CalculateHashDataStream(
-                        file_entry.path_spec, attribute, data_stream_name
-                    )
+                    if is_skipped:
+                        hash_value = "N/A (skipped)"
+                    else:
+                        hash_value = self._CalculateHashDataStream(
+                            file_entry.path_spec, attribute, data_stream_name
+                        )
                     display_path = self._GetDisplayPath(path_segments, data_stream_name)
                     yield display_path, hash_value
 
