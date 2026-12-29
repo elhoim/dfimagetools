@@ -23,47 +23,30 @@ class BodyfileGeneratorTest(test_lib.BaseTestCase):
         """Tests the _GetModeString function."""
         test_bodyfile_generator = bodyfile.BodyfileGenerator()
 
-        mode_string = test_bodyfile_generator._GetModeString(0)
+        mode_string = test_bodyfile_generator._GetModeString("-", 0)
         self.assertEqual(mode_string, "----------")
 
-        mode_string = test_bodyfile_generator._GetModeString(0o777)
+        mode_string = test_bodyfile_generator._GetModeString("-", 0o777)
         self.assertEqual(mode_string, "-rwxrwxrwx")
 
-        mode_string = test_bodyfile_generator._GetModeString(0x1000)
-        self.assertEqual(mode_string, "p---------")
-
-        mode_string = test_bodyfile_generator._GetModeString(0x2000)
-        self.assertEqual(mode_string, "c---------")
-
-        mode_string = test_bodyfile_generator._GetModeString(0x4000)
-        self.assertEqual(mode_string, "d---------")
-
-        mode_string = test_bodyfile_generator._GetModeString(0x6000)
-        self.assertEqual(mode_string, "b---------")
-
-        mode_string = test_bodyfile_generator._GetModeString(0xA000)
-        self.assertEqual(mode_string, "l---------")
-
-        mode_string = test_bodyfile_generator._GetModeString(0xC000)
-        self.assertEqual(mode_string, "s---------")
-
-        mode_string = test_bodyfile_generator._GetModeString(0o100644)
+        mode_string = test_bodyfile_generator._GetModeString("-", 0o644)
         self.assertEqual(mode_string, "-rw-r--r--")
 
         # Test with cached mode string.
-        mode_string = test_bodyfile_generator._GetModeString(0o100644)
+        mode_string = test_bodyfile_generator._GetModeString("-", 0o644)
         self.assertEqual(mode_string, "-rw-r--r--")
+
+        # Test with the same mode and another file type.
+        mode_string = test_bodyfile_generator._GetModeString("d", 0o644)
+        self.assertEqual(mode_string, "drw-r--r--")
 
         # Test with set-user-ID, set-group-ID and sticky bits.
-        mode_string = test_bodyfile_generator._GetModeString(0o47755)
+        mode_string = test_bodyfile_generator._GetModeString("d", 0o7755)
         self.assertEqual(mode_string, "drwxr-xr-x")
 
-        # Test with bits outside the 16-bit mode.
-        mode_string = test_bodyfile_generator._GetModeString(0x10000 | 0o40755)
+        # Test with file type bits, as returned by dfVFS before 20261225.
+        mode_string = test_bodyfile_generator._GetModeString("d", 0o40755)
         self.assertEqual(mode_string, "drwxr-xr-x")
-
-        mode_string = test_bodyfile_generator._GetModeString(0x10000 | 0o100644)
-        self.assertEqual(mode_string, "-rw-r--r--")
 
     def testGetEntries(self):
         """Tests the GetEntries function."""
@@ -108,6 +91,53 @@ class BodyfileGeneratorTest(test_lib.BaseTestCase):
         bodyfile_entries = list(test_bodyfile_generator.GetEntries(*file_entries[0]))
         self.assertEqual(len(bodyfile_entries), 1)
         self.assertEqual(bodyfile_entries[0], expected_bodyfile_entry)
+
+    def testGetEntriesWithFileTypes(self):
+        """Tests the GetEntries function with different types of file entries."""
+        path = self._GetTestFilePath(["image.qcow2"])
+        self._SkipIfPathNotExists(path)
+
+        test_lister = file_entry_lister.FileEntryLister()
+        base_path_specs = test_lister.GetBasePathSpecs(path)
+        file_entries = list(test_lister.ListFileEntries(base_path_specs))
+
+        test_bodyfile_generator = bodyfile.BodyfileGenerator()
+
+        mode_strings = {}
+        for file_entry, path_segments in file_entries:
+            for bodyfile_entry in test_bodyfile_generator.GetEntries(
+                file_entry, path_segments
+            ):
+                values = bodyfile_entry.split("|")
+                mode_strings[values[1]] = values[3]
+
+        expected_mode_strings = {
+            "/": "drwxr-xr-x",
+            "/a_directory": "drwxr-xr-x",
+            "/a_directory/a_file": "-rw-------",
+            "/a_directory/another_file": "-rw-------",
+            "/lost+found": "drwx------",
+            "/passwords.txt": "-r--------",
+        }
+        self.assertEqual(mode_strings, expected_mode_strings)
+
+        # Test with file types that are not in the image.
+        file_entry, path_segments = file_entries[-1]
+
+        for entry_type, expected_mode_string in (
+            (dfvfs_definitions.FILE_ENTRY_TYPE_BLOCK_DEVICE, "br--------"),
+            (dfvfs_definitions.FILE_ENTRY_TYPE_CHARACTER_DEVICE, "cr--------"),
+            (dfvfs_definitions.FILE_ENTRY_TYPE_LINK, "lr--------"),
+            (dfvfs_definitions.FILE_ENTRY_TYPE_PIPE, "pr--------"),
+            (dfvfs_definitions.FILE_ENTRY_TYPE_SOCKET, "sr--------"),
+            (None, "-r--------"),
+        ):
+            file_entry.entry_type = entry_type
+
+            bodyfile_entries = list(
+                test_bodyfile_generator.GetEntries(file_entry, path_segments)
+            )
+            self.assertEqual(bodyfile_entries[0].split("|")[3], expected_mode_string)
 
     def testGetEntriesWithNTFSImage(self):
         """Tests the GetEntries function with a NTFS image."""
@@ -181,7 +211,7 @@ class BodyfileGeneratorTest(test_lib.BaseTestCase):
                 inode_number=None,
                 owner_identifier=None,
                 group_identifier=None,
-                mode=0o120777,
+                mode=0o777,
             )
             link_entry.access_time = None
             link_entry.creation_time = None
