@@ -27,6 +27,8 @@ import unittest
 
 from dfvfs.lib import errors as dfvfs_errors
 
+import dfimagetools
+
 from dfimagetools import file_entry_lister
 
 from tests import test_lib
@@ -37,6 +39,11 @@ class ListFileEntriesTest(test_lib.BaseTestCase):
 
     # The path to the console script under test relative to the project root.
     _SCRIPT_PATH = os.path.join("dfimagetools", "scripts", "list_file_entries.py")
+
+    _HEADER_LINES = [
+        "# extended bodyfile 3 format",
+        f"# application: dfimagetools {dfimagetools.__version__:s}",
+    ]
 
     def _GetSubprocessEnvironment(self, extra_pythonpath=None):
         """Creates the environment for a subprocess of the console script.
@@ -324,7 +331,7 @@ class ListFileEntriesTest(test_lib.BaseTestCase):
         result = self._RunScript(["--use_original_md5", ntfs_image_path])
         self.assertEqual(0, result.returncode)
 
-        expected_output = "# extended bodyfile 3 format\n" + expected_output
+        expected_output = "\n".join([*self._HEADER_LINES, expected_output])
         self.assertEqual(expected_output, result.stdout)
 
     def testMainListBodyfileWithoutOriginalMD5(self):
@@ -342,9 +349,9 @@ class ListFileEntriesTest(test_lib.BaseTestCase):
         self.assertEqual(0, result.returncode)
 
         lines = result.stdout.splitlines()
-        self.assertEqual(1 + len(expected_lines), len(lines))
-        self.assertEqual("# extended bodyfile 3 format", lines[0])
-        self.assertIn("N/A (skipped)", lines[1])
+        self.assertEqual(2 + len(expected_lines), len(lines))
+        self.assertEqual(self._HEADER_LINES, lines[:2])
+        self.assertIn("N/A (skipped)", lines[2])
 
     def testMainListArtifactFilter(self):
         """Tests main when listing file entries based on artifact filters."""
@@ -367,15 +374,15 @@ class ListFileEntriesTest(test_lib.BaseTestCase):
         self.assertEqual(0, result.returncode)
 
         lines = result.stdout.splitlines()
-        self.assertEqual("# extended bodyfile 3 format", lines[0])
+        self.assertEqual(self._HEADER_LINES, lines[:2])
 
         # The two sources in the definition each match both files because the
         # NTFS volume is case-insensitive, and each file is listed along with
         # its associated FILE_NAME attribute:
-        #   2 files x 2 sources x 2 lines + header = 9 lines
-        self.assertEqual(9, len(lines))
+        #   2 files x 2 sources x 2 lines + 2 header lines = 10 lines
+        self.assertEqual(10, len(lines))
 
-        for line in lines[1:]:
+        for line in lines[2:]:
             self.assertIn("/p1/testdir2/", line)
 
         # Both files referenced by the definition are listed.
@@ -391,8 +398,8 @@ class ListFileEntriesTest(test_lib.BaseTestCase):
         self.assertEqual(0, result.returncode)
 
         lines = result.stdout.splitlines()
-        self.assertEqual("# extended bodyfile 3 format", lines[0])
-        self.assertIn("N/A (skipped)", lines[1])
+        self.assertEqual(self._HEADER_LINES, lines[:2])
+        self.assertIn("N/A (skipped)", lines[2])
 
         self.assertIn("|/p1/testdir2/TestFile1|", result.stdout)
         self.assertIn("|/p1/testdir2/testfile1|", result.stdout)
@@ -406,7 +413,7 @@ class ListFileEntriesTest(test_lib.BaseTestCase):
         self.assertEqual(0, result.returncode)
 
         lines = result.stdout.splitlines()
-        self.assertEqual("# extended bodyfile 3 format", lines[0])
+        self.assertEqual(self._HEADER_LINES, lines[:2])
         self.assertIn("|/p1/testdir2/TestFile1|", result.stdout)
 
 
