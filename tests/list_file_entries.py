@@ -346,6 +346,18 @@ class ListFileEntriesTest(test_lib.BaseTestCase):
         self.assertEqual("# extended bodyfile 3 format", lines[0])
         self.assertIn("N/A (skipped)", lines[1])
 
+    def testMainListBodyfileWithCalculateMD5(self):
+        """Tests main when listing files with MD5 calculation."""
+        ntfs_image_path = self._GetTestFilePath(["ntfs.vhd"])
+        self._SkipIfPathNotExists(ntfs_image_path)
+
+        result = self._RunScript(["--calculate_md5", ntfs_image_path])
+        self.assertEqual(0, result.returncode)
+        self.assertIn(
+            "\n56ce189e6d3b85242b9eac3dbd06c5c6|/p1/testdir1/testfile1|",
+            result.stdout,
+        )
+
     def testMainListArtifactFilter(self):
         """Tests main when listing file entries based on artifact filters."""
         ntfs_image_path = self._GetTestFilePath(["ntfs.vhd"])
