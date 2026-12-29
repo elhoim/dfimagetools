@@ -370,16 +370,6 @@ class RecursiveHasherTest(test_lib.BaseTestCase):
         )
         with self.assertRaises(RuntimeError):
             list(stop_hasher.CalculateHashesFileEntry(attr_err_entry, ["", "file.txt"]))
-import unittest
-
-from dfimagetools import file_entry_lister
-from dfimagetools import recursive_hasher
-
-from tests import test_lib
-
-
-class RecursiveHasherTest(test_lib.BaseTestCase):
-    """Tests for the recursive hasher."""
 
     def testCalculateHashesFileEntryWithHFSPrivateData(self):
         """Tests the CalculateHashesFileEntry function with HFS+ Private Data."""
