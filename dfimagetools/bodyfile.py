@@ -16,12 +16,12 @@ class BodyfileGenerator:
     _ESCAPE_CHARACTERS.update(definitions.NON_PRINTABLE_CHARACTERS)
 
     _FILE_TYPES = {
-        0x1000: "p",
-        0x2000: "c",
-        0x4000: "d",
-        0x6000: "b",
-        0xA000: "l",
-        0xC000: "s",
+        dfvfs_definitions.FILE_ENTRY_TYPE_BLOCK_DEVICE: "b",
+        dfvfs_definitions.FILE_ENTRY_TYPE_CHARACTER_DEVICE: "c",
+        dfvfs_definitions.FILE_ENTRY_TYPE_DIRECTORY: "d",
+        dfvfs_definitions.FILE_ENTRY_TYPE_LINK: "l",
+        dfvfs_definitions.FILE_ENTRY_TYPE_PIPE: "p",
+        dfvfs_definitions.FILE_ENTRY_TYPE_SOCKET: "s",
     }
 
     _FILE_ATTRIBUTE_READONLY = 1
@@ -75,19 +75,20 @@ class BodyfileGenerator:
 
         return "".join(string_parts)
 
-    def _GetModeString(self, mode):
+    def _GetModeString(self, file_type, mode):
         """Retrieves a bodyfile string representation of a mode.
 
         Args:
+          file_type (str): bodyfile file type identifier.
           mode (int): mode.
 
         Returns:
           str: bodyfile representation of the mode.
         """
-        # Only the file type and permission bits are used in the representation.
-        mode &= 0xF1FF
+        # Only the permission bits of the mode are used in the representation.
+        mode &= 0x01FF
 
-        mode_string = self._mode_strings.get(mode)
+        mode_string = self._mode_strings.get((file_type, mode))
         if mode_string:
             return mode_string
 
@@ -114,10 +115,10 @@ class BodyfileGenerator:
         if mode & 0x0100:
             string_parts[1] = "r"
 
-        string_parts[0] = self._FILE_TYPES.get(mode & 0xF000, "-")
+        string_parts[0] = file_type
 
         mode_string = "".join(string_parts)
-        self._mode_strings[mode] = mode_string
+        self._mode_strings[(file_type, mode)] = mode_string
 
         return mode_string
 
@@ -180,27 +181,22 @@ class BodyfileGenerator:
         else:
             inode_string = f"{stat_attribute.inode_number:d}"
 
+        file_type = self._FILE_TYPES.get(file_entry.entry_type, "-")
+
         if file_entry.type_indicator not in (
             dfvfs_definitions.TYPE_INDICATOR_FAT,
             dfvfs_definitions.TYPE_INDICATOR_NTFS,
         ):
             mode = getattr(stat_attribute, "mode", None) or 0
-            mode_string = self._GetModeString(mode)
+            mode_string = self._GetModeString(file_type, mode)
+
+        elif file_attribute_flags is None:
+            mode_string = "".join([file_type] + (3 * ["rwx"]))
 
         else:
-            if file_entry.entry_type == dfvfs_definitions.FILE_ENTRY_TYPE_DIRECTORY:
-                file_type = "d"
-            elif file_entry.entry_type == dfvfs_definitions.FILE_ENTRY_TYPE_LINK:
-                file_type = "l"
-            else:
-                file_type = "-"
-
-            if file_attribute_flags is None:
-                mode_string = "".join([file_type] + (3 * ["rwx"]))
-            else:
-                mode_string = self._GetFileAttributeFlagsString(
-                    file_type, file_attribute_flags
-                )
+            mode_string = self._GetFileAttributeFlagsString(
+                file_type, file_attribute_flags
+            )
 
         owner_identifier = ""
         if stat_attribute.owner_identifier is not None:
