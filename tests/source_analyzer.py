@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for the helper to volumes and file systems in a storage media image."""
+"""Tests for the helper to analyze volumes and file systems in a storage media image."""
 
 import io
+import sys
 import unittest
 
 from dfvfs.credentials import luksde_credentials
@@ -189,8 +190,8 @@ class SourceAnalyzerTest(test_lib.BaseTestCase):
         test_analyzer = source_analyzer.SourceAnalyzer(auto_recurse=False)
         scan_contexts = list(test_analyzer.Analyze(path))
 
-        # Each scan step generates a scan context until there are no unscanned
-        # scan nodes left.
+        # Each scan step generates a scan context until there are no unscanned scan
+        # nodes left.
         self.assertEqual(len(scan_contexts), 2)
         self.assertTrue(scan_contexts[0].HasFileSystemScanNodes())
         self.assertTrue(scan_contexts[1].HasFileSystemScanNodes())
@@ -201,7 +202,7 @@ class SourceAnalyzerTest(test_lib.BaseTestCase):
         test_analyzer = source_analyzer.SourceAnalyzer(auto_recurse=False)
         scan_contexts = list(test_analyzer.Analyze(path))
 
-        self.assertEqual(len(scan_contexts), 2)
+        self.assertEqual(len(scan_contexts), 3)
 
     def testAnalyzeWithLockedVolume(self):
         """Tests the Analyze function with a locked, i.e. encrypted, volume."""
@@ -336,6 +337,19 @@ class SourceAnalyzerTest(test_lib.BaseTestCase):
                 f"TSK: location: /testfile{expected_flag:s}",
                 output_file_object.getvalue(),
             )
+
+    def testOpenFileSystemAndOutput(self):
+        """Tests the _OpenFileSystem and _OpenOutput functions."""
+        test_analyzer = source_analyzer.SourceAnalyzer()
+        self.assertIs(test_analyzer._OpenOutput(), sys.stdout)
+
+        path = self._GetTestFilePath(["image.qcow2"])
+        self._SkipIfPathNotExists(path)
+        os_path_spec = path_spec_factory.Factory.NewPathSpec(
+            dfvfs_definitions.TYPE_INDICATOR_OS, location=path
+        )
+        file_system = test_analyzer._OpenFileSystem(os_path_spec)
+        self.assertIsNotNone(file_system)
 
 
 if __name__ == "__main__":
