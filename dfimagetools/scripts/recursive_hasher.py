@@ -56,6 +56,18 @@ def Main():
         help="number of bytes per sector.",
     )
     argument_parser.add_argument(
+        "--skip_hfs_private_data",
+        "--skip-hfs-private-data",
+        dest="skip_hfs_private_data",
+        action="store_true",
+        default=False,
+        help=(
+            "Skip the data streams in the HFS+ Private Data directory, which contains "
+            "the content of hard links. Note that this content is not hashed when "
+            "the hard links that refer to it cannot be resolved."
+        ),
+    )
+    argument_parser.add_argument(
         "--stop_on_error",
         "--stop-on-error",
         dest="stop_on_error",
@@ -105,6 +117,7 @@ def Main():
 
         hasher = recursive_hasher.RecursiveHasher(
             include_extended_attributes=options.include_extended_attributes,
+            skip_hfs_private_data=options.skip_hfs_private_data,
             stop_on_error=options.stop_on_error,
         )
         for base_path_spec in base_path_specs:
