@@ -3,6 +3,7 @@
 
 import contextlib
 import io
+import os
 import sys
 import unittest
 from unittest import mock
@@ -93,6 +94,14 @@ class MapExtentsScriptTest(test_lib.BaseTestCase):
             exit_code, _, stderr = self._RunMain(["dummy.raw"])
         self.assertEqual(exit_code, 1)
         self.assertIn("Aborted by user.", stderr)
+
+    def testRunAsScript(self):
+        """Tests running the script as the __main__ module."""
+        script_path = os.path.join("dfimagetools", "scripts", "map_extents.py")
+
+        exit_code, stdout, _ = test_lib.RunScriptAsMain(script_path, [])
+        self.assertEqual(exit_code, 1)
+        self.assertIn("Source value is missing.", stdout)
 
 
 if __name__ == "__main__":
