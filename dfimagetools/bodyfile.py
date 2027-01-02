@@ -1,11 +1,14 @@
 """Helper for generating bodyfile entries."""
 
 from dfdatetime import definitions as dfdatetime_definitions
+from dfdatetime import filetime as dfdatetime_filetime
+from dfdatetime import posix_time as dfdatetime_posix_time
 
 from dfvfs.lib import definitions as dfvfs_definitions
 from dfvfs.vfs import ntfs_attribute as dfvfs_ntfs_attribute
 
 from dfimagetools import definitions
+from dfimagetools import string_escaper
 
 
 class BodyfileGenerator:
@@ -14,6 +17,8 @@ class BodyfileGenerator:
     _ESCAPE_CHARACTERS = {"/": "\\/", ":": "\\:", "\\": "\\\\", "|": "\\|"}
 
     _ESCAPE_CHARACTERS.update(definitions.NON_PRINTABLE_CHARACTERS)
+
+    _STRING_ESCAPER = string_escaper.StringEscaper(_ESCAPE_CHARACTERS)
 
     _FILE_TYPES = {
         0x1000: "p",
@@ -40,6 +45,39 @@ class BodyfileGenerator:
         dfdatetime_definitions.PRECISION_100_MILLISECONDS: "{0:d}.{1:01d}",
     }
 
+    # Date time value types that can be formatted directly from their integer
+    # timestamp, as a tuple of native precision, format string, number of
+    # timestamp units per second and the timestamp of the POSIX epoch
+    # (1970-01-01 00:00:00).
+    _INTEGER_TIMESTAMP_TYPES = {
+        dfdatetime_filetime.Filetime: (
+            dfdatetime_definitions.PRECISION_100_NANOSECONDS,
+            "{0:d}.{1:07d}",
+            10000000,
+            116444736000000000,
+        ),
+        dfdatetime_posix_time.PosixTime: (
+            dfdatetime_definitions.PRECISION_1_SECOND,
+            "{0:d}",
+            1,
+            0,
+        ),
+        dfdatetime_posix_time.PosixTimeInMicroseconds: (
+            dfdatetime_definitions.PRECISION_1_MICROSECOND,
+            "{0:d}.{1:06d}",
+            1000000,
+            0,
+        ),
+        dfdatetime_posix_time.PosixTimeInNanoseconds: (
+            dfdatetime_definitions.PRECISION_1_NANOSECOND,
+            "{0:d}.{1:09d}",
+            1000000000,
+            0,
+        ),
+    }
+
+    _UINT64_MAX = (1 << 64) - 1
+
     def __init__(self, use_original_md5=False):
         """Initializes a bodyfile generator.
 
@@ -48,7 +86,6 @@ class BodyfileGenerator:
               instead of a more human readable variant should be used.
         """
         super().__init__()
-        self._escape_characters = str.maketrans(self._ESCAPE_CHARACTERS)
         self._mode_strings = {}
         self._root_file_entry_identifier = None
         self._use_original_md5 = use_original_md5
@@ -130,8 +167,32 @@ class BodyfileGenerator:
         Returns:
           str: bodyfile timestamp representation of the date time value.
         """
-        if not date_time or date_time.timestamp == 0:
+        if not date_time:
             return ""
+
+        timestamp = date_time.timestamp
+        if timestamp == 0:
+            return ""
+
+        integer_timestamp_type = self._INTEGER_TIMESTAMP_TYPES.get(type(date_time))
+        if integer_timestamp_type:
+            precision, format_string, units_per_second, posix_epoch_timestamp = (
+                integer_timestamp_type
+            )
+            if (
+                date_time.precision == precision
+                and not date_time.time_zone_offset
+                and isinstance(timestamp, int)
+                and posix_epoch_timestamp <= timestamp <= self._UINT64_MAX
+            ):
+                posix_timestamp = timestamp - posix_epoch_timestamp
+                if units_per_second == 1:
+                    return format_string.format(posix_timestamp)
+
+                posix_timestamp, fraction_of_second = divmod(
+                    posix_timestamp, units_per_second
+                )
+                return format_string.format(posix_timestamp, fraction_of_second)
 
         posix_timestamp, fraction_of_second = (
             date_time.CopyToPosixTimestampWithFractionOfSecond()
@@ -223,7 +284,7 @@ class BodyfileGenerator:
             md5_string = "N/A (skipped)"
 
         path_segments = [
-            (segment or "").translate(self._escape_characters)
+            self._STRING_ESCAPER.EscapeString(segment or "")
             for segment in path_segments
         ]
         file_entry_name_value = "/".join(path_segments) or "/"
@@ -241,7 +302,7 @@ class BodyfileGenerator:
                 path_segments = file_entry.link.split("\\")
 
                 escaped_segments = [
-                    segment.translate(self._escape_characters)
+                    self._STRING_ESCAPER.EscapeString(segment)
                     for segment in path_segments[1:]
                     if segment and segment != "."
                 ]
@@ -252,7 +313,7 @@ class BodyfileGenerator:
                 path_segments = file_entry.link.split("/")
 
                 escaped_segments = [
-                    segment.translate(self._escape_characters)
+                    self._STRING_ESCAPER.EscapeString(segment)
                     for index, segment in enumerate(path_segments)
                     if (index == 0 or segment) and segment != "."
                 ]
@@ -279,7 +340,7 @@ class BodyfileGenerator:
         )
         for data_stream in file_entry.data_streams:
             if data_stream.name:
-                data_stream_name = data_stream.name.translate(self._escape_characters)
+                data_stream_name = self._STRING_ESCAPER.EscapeString(data_stream.name)
                 data_stream_name_value = ":".join(
                     [file_entry_name_value, data_stream_name]
                 )
@@ -300,6 +361,9 @@ class BodyfileGenerator:
                         creation_time,
                     ]
                 )
+
+        if file_entry.type_indicator != dfvfs_definitions.TYPE_INDICATOR_NTFS:
+            return
 
         for attribute in file_entry.attributes:
             if isinstance(attribute, dfvfs_ntfs_attribute.FileNameNTFSAttribute):

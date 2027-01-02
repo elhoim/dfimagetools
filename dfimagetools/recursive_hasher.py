@@ -8,6 +8,7 @@ from dfvfs.lib import errors as dfvfs_errors
 from dfvfs.vfs import ntfs_attribute
 
 from dfimagetools import definitions
+from dfimagetools import string_escaper
 
 
 class RecursiveHasher:
@@ -17,13 +18,14 @@ class RecursiveHasher:
 
     _ESCAPE_CHARACTERS.update(definitions.NON_PRINTABLE_CHARACTERS)
 
+    _STRING_ESCAPER = string_escaper.StringEscaper(_ESCAPE_CHARACTERS)
+
     # The default read buffer size.
     _READ_BUFFER_SIZE = 16 * 1024 * 1024
 
-    # List of tuples that contain:
-    #    tuple: full path represented as a tuple of path segments
-    #    str: data stream name
-    _PATHS_TO_IGNORE = frozenset([(("$BadClus",), "$Bad")])
+    # Paths to ignore per data stream name, where a path is represented as a tuple
+    # of path segments.
+    _PATHS_TO_IGNORE = {"$Bad": frozenset([("$BadClus",)])}
 
     def __init__(self, include_extended_attributes=False, stop_on_error=False):
         """Initializes a recursive hasher.
@@ -34,7 +36,6 @@ class RecursiveHasher:
           stop_on_error (Optional[bool]): True to stop on error.
         """
         super().__init__()
-        self._escape_characters = str.maketrans(self._ESCAPE_CHARACTERS)
         self._include_extended_attributes = include_extended_attributes
         self._stop_on_error = stop_on_error
 
@@ -57,8 +58,8 @@ class RecursiveHasher:
                 hash_context.update(data)
                 data = file_object.read(self._READ_BUFFER_SIZE)
         except OSError as exception:
-            path_specification_string = path_spec.comparable.translate(
-                self._escape_characters
+            path_specification_string = self._STRING_ESCAPER.EscapeString(
+                path_spec.comparable
             )
             if data_stream_name:
                 error_message = (
@@ -97,8 +98,8 @@ class RecursiveHasher:
         try:
             file_object = file_entry.GetFileObject(data_stream_name=data_stream_name)
         except OSError as exception:
-            path_specification_string = file_entry.path_spec.comparable.translate(
-                self._escape_characters
+            path_specification_string = self._STRING_ESCAPER.EscapeString(
+                file_entry.path_spec.comparable
             )
             error_message = (
                 f"Unable to open path specification:\n{path_specification_string:s} "
@@ -131,15 +132,33 @@ class RecursiveHasher:
         display_path = ""
 
         path_segments = [
-            segment.translate(self._escape_characters) for segment in path_segments
+            self._STRING_ESCAPER.EscapeString(segment) for segment in path_segments
         ]
         display_path = "".join([display_path, "/".join(path_segments)])
 
         if data_stream_name:
-            data_stream_name = data_stream_name.translate(self._escape_characters)
+            data_stream_name = self._STRING_ESCAPER.EscapeString(data_stream_name)
             display_path = ":".join([display_path, data_stream_name])
 
         return display_path or "/"
+
+    def _GetLookupPath(self, file_entry, path_segments):
+        """Retrieves a path to look up in the paths to ignore.
+
+        Args:
+          file_entry (dfvfs.FileEntry): file entry.
+          path_segments (list[str]): path segments of the full path of the file
+              entry.
+
+        Returns:
+          tuple[str]: lookup path represented as a tuple of path segments.
+        """
+        location = getattr(file_entry.path_spec, "location", None)
+        if location:
+            file_system = file_entry.GetFileSystem()
+            return tuple(file_system.SplitPath(location))
+
+        return tuple(path_segments[1:])
 
     def CalculateHashesFileEntry(self, file_entry, path_segments):
         """Recursively calculates hashes starting with the file entry.
@@ -151,19 +170,16 @@ class RecursiveHasher:
         Yields:
           tuple[str, str]: display path and hash value.
         """
-        file_system = file_entry.GetFileSystem()
-        location = getattr(file_entry.path_spec, "location", None)
-        if location:
-            lookup_path = tuple(file_system.SplitPath(location))
-        else:
-            lookup_path = tuple(path_segments[1:])
-
         data_stream_name = None
 
         try:
             for data_stream in file_entry.data_streams:
                 data_stream_name = data_stream.name
-                if (lookup_path, data_stream_name) in self._PATHS_TO_IGNORE:
+                if (
+                    data_stream_name in self._PATHS_TO_IGNORE
+                    and self._GetLookupPath(file_entry, path_segments)
+                    in self._PATHS_TO_IGNORE[data_stream_name]
+                ):
                     hash_value = "N/A (skipped)"
                 else:
                     hash_value = self._CalculateHashFileEntry(
