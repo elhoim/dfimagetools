@@ -297,10 +297,14 @@ class ExtractDataStreamsScriptTest(test_lib.BaseTestCase):
 
             extracted_files = self._GetExtractedFiles(target_path)
             self.assertEqual(len(extracted_files), 2)
-            self.assertEqual(extracted_files[0], "hashes.json")
+            self.assertIn("hashes.json", extracted_files)
+
+            # The extracted path starts with the path of the temporary directory, such
+            # as "C_/Users" on Windows, which can sort before or after "hashes.json".
+            extracted_files.remove("hashes.json")
             self.assertTrue(
-                extracted_files[1].endswith("/Windows/Logs/test.evtx"),
-                extracted_files[1],
+                extracted_files[0].endswith("/Windows/Logs/test.evtx"),
+                extracted_files[0],
             )
 
             hashes = self._ReadHashes(target_path)
@@ -309,7 +313,7 @@ class ExtractDataStreamsScriptTest(test_lib.BaseTestCase):
                 hashes[0]["sha256"], hashlib.sha256(b"event log").hexdigest()
             )
 
-            extracted_path = os.path.join(target_path, extracted_files[1])
+            extracted_path = os.path.join(target_path, extracted_files[0])
             with open(extracted_path, "rb") as file_object:
                 self.assertEqual(file_object.read(), b"event log")
 
