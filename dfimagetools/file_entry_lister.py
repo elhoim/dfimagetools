@@ -7,6 +7,7 @@ from dfvfs.helpers import volume_scanner
 from dfvfs.helpers import windows_path_resolver
 from dfvfs.lib import definitions as dfvfs_definitions
 from dfvfs.lib import errors as dfvfs_errors
+from dfvfs.lib import vshadow_helper as dfvfs_vshadow_helper
 from dfvfs.path import factory as dfvfs_path_spec_factory
 from dfvfs.resolver import resolver as dfvfs_resolver
 from dfvfs.volume import factory as dfvfs_volume_system_factory
@@ -94,10 +95,17 @@ class FileEntryLister(volume_scanner.VolumeScanner):
         if type_indicator in (
             dfvfs_definitions.TYPE_INDICATOR_APM,
             dfvfs_definitions.TYPE_INDICATOR_TSK_PARTITION,
-            dfvfs_definitions.TYPE_INDICATOR_VSHADOW,
         ):
             path_segments.append(base_path_spec.location[1:])
             return path_segments
+
+        if type_indicator == dfvfs_definitions.TYPE_INDICATOR_VSHADOW:
+            # Note that the location of a VSS path specification is optional.
+            store_index = dfvfs_vshadow_helper.VShadowPathSpecGetStoreIndex(
+                base_path_spec
+            )
+            if store_index is not None:
+                path_segments.append(f"vss{store_index + 1:d}")
 
         return path_segments
 

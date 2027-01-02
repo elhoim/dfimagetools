@@ -267,6 +267,27 @@ class FileEntryListerTest(test_lib.BaseTestCase):
         path_segments = test_lister._GetBasePathSegments(vss2_path_spec)
         self.assertEqual(path_segments, ["", "vss2"])
 
+        # Test path specifications with only a store index or only a location. Note
+        # that dfVFS uses the store index if it does not match the location.
+        for location, store_index, expected_path_segments in (
+            (None, 0, ["", "vss1"]),
+            (None, 1, ["", "vss2"]),
+            ("/vss2", None, ["", "vss2"]),
+            ("/", 1, ["", "vss2"]),
+            ("/vss2", 0, ["", "vss1"]),
+            ("/", None, [""]),
+            (None, None, [""]),
+        ):
+            with self.subTest(location=location, store_index=store_index):
+                vss_path_spec = path_spec_factory.Factory.NewPathSpec(
+                    dfvfs_definitions.TYPE_INDICATOR_VSHADOW,
+                    location=location,
+                    parent=path_spec,
+                    store_index=store_index,
+                )
+                path_segments = test_lister._GetBasePathSegments(vss_path_spec)
+                self.assertEqual(path_segments, expected_path_segments)
+
     def testListFileEntryBackEndError(self):
         """Tests _ListFileEntry when sub_file_entries raises BackEndError."""
         fake_entry = mock.Mock()
